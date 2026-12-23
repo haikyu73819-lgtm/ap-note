@@ -105,9 +105,9 @@ function actions(k,t){return wrap(btn('edit','編集',k+':'+t.id),btn('delete','
 function records(){
  const t=D.timer
  return section('学習タイマー',t?sub(esc(t.cat)+(t.limit?' ・ '+t.limit+'分のカウントダウン':' ・ ストップウォッチ'))+'<div class="timer" data-clock></div>'+wrap(btn('pause',t.start?'一時停止':'再開'),btn('stop','終了・記録'),btn('discard','破棄','','danger')):btn('start',icon(6)+'学習を開始',-1,'primary'))+
- section('記録を追加',wrap(btn('import','CSV取込'),btn('time','＋ 学習時間'),btn('go','科目A 模試',9),btn('go','科目B',8),btn('go','参考書',7),btn('go','暗記カード',6),link()))+
+ tutorSummary()+section('記録を追加',wrap(btn('import','CSV取込'),btn('time','＋ 学習時間'),btn('go','科目A 模試',9),btn('go','科目B',8),btn('go','参考書',7),btn('go','暗記カード',6),link()))+
  detail('取り込み履歴（'+D.imports.length+'）',D.imports.slice().reverse().map(i=>line(esc(i.file)+sub(new Date(i.at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+' ・ '+i.count+'件')+wrap(btn('batch','正解の自己評価',i.session),btn('undoImport','取り消す',i.session,'danger')))).join('')||sub('未登録'))+
- section('時間の記録',sub('計測・手入力・科目B・模試の実績のみ。CSVからの推定時間は含みません。')+D.times.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date)).map(t=>line(row('<b>'+esc(t.cat)+'</b>',duration(t.min))+sub(esc(t.date)+' '+esc(t.memo))+(t.source?btn('go','元の記録を編集',t.cat===categories[1]?8:9):actions('times',t)))).join(''))
+ section('時間の記録',sub('家庭教師の推定時間も含みます。CSVからの推定時間は含みません。')+D.times.slice().reverse().sort((a,b)=>b.date.localeCompare(a.date)).map(t=>line(row('<b>'+esc(t.cat)+'</b>',duration(t.min))+sub(esc(t.date)+' '+esc(t.memo))+(t.lesson?sub(esc(t.field)+' ・ '+t.right+'/'+t.questions+'問 ・ '+pct(t.right,t.questions)+(t.weak?' ／ '+esc(t.weak):'')):'')+(t.source?btn('go','元の記録を編集',t.cat===categories[1]?8:9):actions('times',t)))).join(''))
 }
 function showPreview(batch){
  popup('取り込み前の確認',batch.map(p=>section(esc(p.file),p.error?esc(p.error):p.duplicate?'登録済み・同一ファイルを除外':summaryStats(p.items)+sub('不正な行 '+(p.errors.join('、')||'なし'))+p.items.map(e=>e.check?check(e.id,e.name+' '+e.date+' '+e.result+' 同日再解答として追加'):sub(esc(e.name)+' '+e.result+' '+e.date)).join(''))).join('')+sub('同じ日の同じ問題はチェックした行だけ追加します。下の行・後のファイルを後の解答として扱います。'),async o=>{
@@ -275,12 +275,19 @@ document.addEventListener('click',async ev=>{
  case 'pause':{const timer=D.timer;timer.ms=elapsed();timer.start=timer.start?0:Date.now();break}
  case 'stop':D.timer.ms=elapsed();D.timer.start=0;await save();render();return timeForm({cat:D.timer.cat,date:D.timer.date,min:Math.max(.01,Math.round(elapsed()/600)/100),memo:D.timer.task?.title},true)
  case 'discard':if(!confirm('計測を破棄しますか？'))return;D.timer=null;break
+ case 'lessonGuide':{
+ const guide='今後、授業終了時に毎回、採点・解説の最後に「AP Noteに登録」というMarkdownリンクを付けて。URLは '+new URL('.',location.href).href+'#ap=回数~推定分数~正解数~問題数~YYYY-MM-DD~授業名~分野~苦手項目。数字は半角整数、日付は日本時間の学習日。問題なしは0~0。推定時間は授業量に基づき、本文にも推定と明記。末尾3項目は短くし、空白と記号を避けて日本語で書く。苦手なしなら復習ポイントを書く。'
+ try{await navigator.clipboard.writeText(guide);toast('家庭教師のチャットに貼り付けてください')}catch{popup('家庭教師への指示',area('guide','コピーして家庭教師のチャットへ',guide))}
+ return}
+ case 'lesson':return lessonForm()
+ case 'lessonMin':modal.querySelector('[name=min]').value=i;return
+ case 'pasteLesson':{const raw=prompt('授業リンクを貼り付けてください');if(raw)openTutor(raw);return}
  case 'time':return timeForm()
  case 'import':return pick(false)
  case 'batch':return batchRate([id])
  case 'undoImport':if(!confirm('このファイルの解答だけを取り消しますか？'))return;D.events=D.events.filter(e=>e.session!==id);D.imports=D.imports.filter(x=>x.session!==id);break
- case 'delete':if(!item||!confirm('この記録を削除しますか？'))return;D[k]=D[k].filter(x=>x.id!==key);D.times=D.times.filter(x=>x.source!==key);break
- case 'edit':return k==='times'?timeForm(item):k==='cards'?cardForm(item):k==='books'?bookForm(item):paperForm(k,item)
+ case 'delete':if(!item||!confirm(item.lesson?'授業と関連する復習カードを削除しますか？':'この記録を削除しますか？'))return;if(item.lesson)D.cards=D.cards.filter(c=>c.lessonId!==key);D[k]=D[k].filter(x=>x.id!==key);D.times=D.times.filter(x=>x.source!==key);break
+ case 'edit':return k==='times'?(item.lesson?lessonForm(item):timeForm(item)):k==='cards'?cardForm(item):k==='books'?bookForm(item):paperForm(k,item)
  case 'filter':filter=i;search='';return go(2)
  case 'drill':search=id;filter=8;return go(2)
  case 'search':search=$('[name=search]').value;off=0;return render()
@@ -297,6 +304,7 @@ document.addEventListener('click',async ev=>{
  case 'today':card.due=d;break
  case 'rate':{
  const c=D.cards.find(x=>x.id===k)
+ if(c.lessonId&&+key===2&&c.offset<7){D.cards=D.cards.filter(x=>x!==c);D.times.find(t=>t.id===c.lessonId)?.completed?.push(c.offset);toast("復習完了");break}
  c.stage=+key===2?Math.min(5,(c.stage||0)+(c.last===d&&c.stage?0:1)):0;c.last=d;c.rating=+key;c.due=add(d,c.stage?C['i'+c.stage]:+key?C.unsure:C.wrong);toast('次回 '+c.due);break}
  case 'choose':return popup('科目B 選択候補',sub('情報セキュリティは常に含まれます。')+fieldsB.slice(1).map(x=>check(x,x,C.choices.includes(x))).join(''),o=>C.choices=Object.keys(o))
  case 'paper':return paperForm(id)
@@ -316,10 +324,61 @@ req.onsuccess=()=>{
  db=req.result
  const read=db.transaction('state').objectStore('state').get('main')
  read.onsuccess=()=>{try{
- D=read.result?migrate(read.result):fresh();render();setInterval(tick,1000)
+ D=read.result?migrate(read.result):fresh();render();readTutor();window.addEventListener("hashchange",readTutor);setInterval(tick,1000)
  document.addEventListener('visibilitychange',tick)
  matchMedia('(prefers-color-scheme: dark)').onchange=render
  }catch(e){main.textContent='データを読み込めません　'+e.message}}
 }
 if('serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>toast('オフライン準備に失敗しました'))
 
+
+const tutorName='ChatGPT家庭教師'
+function tutorSummary(){
+ const rows=D.times.filter(t=>t.lesson)
+ const total=key=>sum(rows.map(t=>t[key]))
+ return section(tutorName,wrap(btn('lesson','＋ 授業を記録','','primary'),btn('pasteLesson','リンクを貼り付け'),btn('lessonGuide','家庭教師への指示をコピー'))+
+ (rows.length?metrics(['授業',rows.length+'回'],['累計',duration(total('min'))],['正答率',pct(total('right'),total('questions'))]):sub('授業終了後のリンクから、時間や採点結果をまとめて入力できます。')))
+}
+function tutorLink(raw){
+ const parts=raw.match(/#ap=([^\s)]+)/)?.[1]?.split('~')
+ if(!parts||parts.length!==8)throw Error('授業リンクの形式を確認してください')
+ const [lesson,min,right,questions,date,title,field,weak]=parts.map(decodeURIComponent)
+ if(![lesson,min,right,questions].every(x=>/^\d{1,5}$/.test(x))||!+lesson||!+min||+min>1440||+right>+questions||!valid(date)||!title.trim())throw Error('回数・時間・得点・学習日を確認してください')
+ return {lesson:+lesson,min:+min,right:+right,questions:+questions,date,title,field,weak,estimate:+min}
+}
+function openTutor(raw){
+ try{
+ const t=tutorLink(raw)
+ go(1)
+ const existing=D.times.find(x=>x.lesson===t.lesson)
+ lessonForm(existing||t,!!existing)
+ }catch(e){alert(e.message)}
+}
+function readTutor(){
+ if(!location.hash.startsWith('#ap='))return
+ const raw=location.hash
+ history.replaceState(null,'',location.pathname+location.search)
+ openTutor(raw)
+}
+function lessonForm(t={},duplicate=false){
+ popup(duplicate?'登録済みの授業を編集':tutorName,
+ (duplicate?sub('同じ回があるため、保存済みの内容を表示しています。'):'')+
+ date('date','学習日',t.date||today(),true)+num('lesson','第何回',t.lesson,1)+
+ input('title','授業名',t.title,'text','required')+input('field','分野',t.field)+
+ num('min',t.estimate?'時間（AI推定 '+t.estimate+'分）':'時間（分）',t.min,1,1440)+
+ wrap(...[10,15,20,25,30,45,60].map(n=>btn('lessonMin',n+'分',n)))+
+ num('right','正解数',t.right??0)+num('questions','問題数（演習なしは0）',t.questions??0)+
+ area('weak','苦手項目・復習メモ',t.weak)+sub('学習日の翌日・3日後・7日後に暗記カードを追加します。'),o=>{
+ if(!o.title.trim()||!valid(o.date)||o.date>today()||o.right>o.questions)throw Error('授業名・学習日・正解数を確認してください')
+ if(D.times.some(x=>x.lesson===o.lesson&&x.id!==t.id))throw Error('この回は登録済みです。時間の記録から編集できます。')
+ const id=t.id||uid(),memo='第'+o.lesson+'回 '+o.title
+ upsert('times',t.id?t:{},{...o,id,memo,cat:tutorName,estimate:t.estimate,completed:t.completed||[]})
+ for(const n of [1,3,7]){
+ if(t.completed?.includes(n))continue
+ const card=D.cards.find(c=>c.lessonId===id&&c.offset===n)
+ const body={term:memo+'（'+n+'日後）',meaning:o.weak||o.title,field:o.field}
+ if(!card)D.cards.push({...body,id:uid(),lessonId:id,offset:n,due:add(o.date,n)})
+ else Object.assign(card,body,card.last?{}:{due:add(o.date,n)})
+ }
+ })
+}
